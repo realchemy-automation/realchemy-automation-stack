@@ -1,0 +1,127 @@
+# ============================================================================
+# Realchemy Automation Stack — Employer work
+# Mac mini M4 Pro, 24GB unified memory
+# ----------------------------------------------------------------------------
+# Services:
+#   postgres     — shared relational DB (pgvector enabled, one DB per project)
+#   qdrant       — vector DB (used starting Phase 3/4; idle until then)
+#   openwebui    — chat UI in front of native Ollama (for prompt testing)
+#   n8n          — workflow engine
+#   cloudflared  — tunnel to n8n.nitinksaini.com (gated behind 'tunnel' profile)
+#
+# Ollama runs NATIVELY on macOS (brew/app install), not in Docker, so it uses
+# the Metal GPU. Containers reach it via host.docker.internal:11434.
+#
+# All ports bind to 127.0.0.1 — nothing is exposed to LAN. Only public entry
+# is via the Cloudflare Tunnel.
+# ============================================================================
+
+services:
+  # --------------------------------------------------------------------------
+  # Postgres 16 with pgvector. One instance, multiple DBs from init.sql.
+  # --------------------------------------------------------------------------
+  postgres:
+    image: pgvector/pgvector:pg16
+    container_name: postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: postgres
+    volumes:
+      - ./data/postgres:/var/lib/postgresql/data
+      - ./config/postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    ports:
+      - "127.0.0.1:5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # --------------------------------------------------------------------------
+  # Qdrant — vector store for Project 3 (MLS embeddings) and Project 4 (lookups)
+  # --------------------------------------------------------------------------
+  qdrant:
+    image: qdrant/qdrant:latest
+    container_name: qdrant
+    restart: unless-stopped
+    volumes:
+      - ./data/qdrant:/qdrant/storage
+    ports:
+      - "127.0.0.1:6333:6333"
+      - "127.0.0.1:6334:6334"
+
+  # --------------------------------------------------------------------------
+  # OpenWebUI — ChatGPT-style UI for native Ollama. Points at host.
+  # --------------------------------------------------------------------------
+  openwebui:
+    image: ghcr.io/open-webui/open-webui:main
+    container_name: openwebui
+    restart: unless-stopped
+    environment:
+      OLLAMA_BASE_URL: http://host.docker.internal:11434
+      WEBUI_SECRET_KEY: ${OPENWEBUI_SECRET_KEY}
+    volumes:
+      - ./data/openwebui:/app/backend/data
+    ports:
+      - "127.0.0.1:3000:8080"
+
+  # --------------------------------------------------------------------------
+  # N8N. Uses Postgres for state, prunes execution history, trusts proxy.
+  # --------------------------------------------------------------------------
+  n8n:
+    image: n8nio/n8n:latest
+    container_name: n8n
+    restart: unless-stopped
+    environment:
+      N8N_HOST: ${N8N_HOST}
+      N8N_PROTOCOL: https
+      N8N_PORT: 5678
+      WEBHOOK_URL: https://${N8N_HOST}/
+      N8N_EDITOR_BASE_URL: https://${N8N_HOST}/
+      GENERIC_TIMEZONE: ${TIMEZONE}
+      TZ: ${TIMEZONE}
+
+      N8N_ENCRYPTION_KEY: ${N8N_ENCRYPTION_KEY}
+      N8N_SECURE_COOKIE: "true"
+      N8N_PROXY_HOPS: 1
+
+      DB_TYPE: postgresdb
+      DB_POSTGRESDB_HOST: postgres
+      DB_POSTGRESDB_PORT: 5432
+      DB_POSTGRESDB_DATABASE: n8n
+      DB_POSTGRESDB_USER: ${POSTGRES_USER}
+      DB_POSTGRESDB_PASSWORD: ${POSTGRES_PASSWORD}
+
+      EXECUTIONS_DATA_PRUNE: "true"
+      EXECUTIONS_DATA_MAX_AGE: 336
+      EXECUTIONS_DATA_PRUNE_MAX_COUNT: 10000
+
+      N8N_DIAGNOSTICS_ENABLED: "false"
+      N8N_VERSION_NOTIFICATIONS_ENABLED: "true"
+      N8N_RUNNERS_ENABLED: "true"
+    volumes:
+      - ./data/n8n:/home/node/.n8n
+    ports:
+      - "127.0.0.1:5678:5678"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  # --------------------------------------------------------------------------
+  # Cloudflare Tunnel. Uses token-based config (simpler than config.yml).
+  # Gated behind 'tunnel' profile so the stack can run without it.
+  #   Start with tunnel: docker compose --profile tunnel up -d
+  #   Start without:     docker compose up -d
+  # --------------------------------------------------------------------------
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    container_name: cloudflared
+    restart: unless-stopped
+    profiles: ["tunnel"]
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN}
+    depends_on:
+      - n8n
