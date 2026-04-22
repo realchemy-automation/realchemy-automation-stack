@@ -115,7 +115,7 @@ services:
   #   Start with tunnel: docker compose --profile tunnel up -d
   #   Start without:     docker compose up -d
   # --------------------------------------------------------------------------
-  cloudflared:
+  ccloudflared:
     image: cloudflare/cloudflared:latest
     container_name: cloudflared
     restart: unless-stopped
