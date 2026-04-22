@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  LaunchAgent: runs realchemy-automation-stack/scripts/backup.sh nightly at 2:30am.
+
+  Install:
+    1. Replace YOUR_USERNAME below with your Mac username (run `whoami` to get it).
+    2. cp ~/realchemy-automation-stack/launchd/com.realchemy.automation-backup.plist ~/Library/LaunchAgents/
+    3. launchctl load ~/Library/LaunchAgents/com.realchemy.automation-backup.plist
+    4. launchctl start com.realchemy.automation-backup   (to test immediately)
+
+  Check status:
+    launchctl list | grep realchemy
+
+  Stop / uninstall:
+    launchctl unload ~/Library/LaunchAgents/com.realchemy.automation-backup.plist
+    rm ~/Library/LaunchAgents/com.realchemy.automation-backup.plist
+-->
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.realchemy.automation-backup</string>
+
+    <key>ProgramArguments</key>
+    <array>
+        <string>/bin/bash</string>
+        <string>/Users/YOUR_USERNAME/realchemy-automation-stack/scripts/backup.sh</string>
+    </array>
+
+    <!-- Run every day at 2:30am. If Mac is asleep, runs on next wake. -->
+    <key>StartCalendarInterval</key>
+    <dict>
+        <key>Hour</key>
+        <integer>2</integer>
+        <key>Minute</key>
+        <integer>30</integer>
+    </dict>
+
+    <!-- If missed (e.g., Mac was off), run on next login/wake. -->
+    <key>RunAtLoad</key>
+    <false/>
+
+    <!-- Capture any stderr from the script itself (before logging kicks in). -->
+    <key>StandardOutPath</key>
+    <string>/Users/YOUR_USERNAME/realchemy-automation-stack/backups/launchd.out.log</string>
+    <key>StandardErrorPath</key>
+    <string>/Users/YOUR_USERNAME/realchemy-automation-stack/backups/launchd.err.log</string>
+
+    <!-- Ensure docker is reachable (Docker Desktop adds its path here). -->
+    <key>EnvironmentVariables</key>
+    <dict>
+        <key>PATH</key>
+        <string>/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+    </dict>
+</dict>
+</plist>
